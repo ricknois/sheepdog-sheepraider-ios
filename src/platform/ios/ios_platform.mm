@@ -75,7 +75,6 @@ extern "C" void iOS_InitPlatform(void) {
         SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
         SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "0");
-        SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
 
         /* Ensure GameData/ and Saves/ exist so the user sees them in the Files app right away */
         char tmp[1024];

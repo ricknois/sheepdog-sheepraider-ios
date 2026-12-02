@@ -73,7 +73,8 @@ jobs:
 
       - name: Build SheepRaider.app (Release, unsigned)
         run: |
-          xcodebuild \
+          set -o pipefail
+          if ! xcodebuild \
             -project build-ios/SheepD3D.xcodeproj \
             -scheme SheepD3D \
             -configuration Release \
@@ -82,7 +83,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee build-ios/xcodebuild.log; then
+            grep -E "error:|Undefined symbols|ld: " build-ios/xcodebuild.log | head -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
 
       - name: Package unsigned IPA
         run: |
@@ -134,11 +140,17 @@ jobs:
 
       - name: Build for iOS Simulator
         run: |
-          xcodebuild \
+          set -o pipefail
+          if ! xcodebuild \
             -project build-sim/SheepD3D.xcodeproj \
             -scheme SheepD3D \
             -configuration Release \
             -sdk iphonesimulator \
             -arch arm64 \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build 2>&1 | tee build-sim/xcodebuild.log; then
+            grep -E "error:|Undefined symbols|ld: " build-sim/xcodebuild.log | head -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
