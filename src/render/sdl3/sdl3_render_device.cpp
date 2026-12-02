@@ -15,6 +15,9 @@
 #include "../../platform/platform.h"
 #include "../../platform/options.h"
 #include "sdl3_shaders.h"
+#ifdef SDW_IOS
+#include "../../platform/ios/touch_pad.h"
+#endif
 
 /* d3dapp.cpp */
 long D3DApp_StartWithoutDirectDraw(D3DApp *app, u32 width, u32 height);
@@ -496,6 +499,9 @@ private:
     int TrackTexture(Sdl3Texture *t);
     void UntrackTexture(Sdl3Texture *t);
     void DrawPerfOverlay();
+#ifdef SDW_IOS
+    void DrawTouchOverlay();
+#endif
 
     SDL_GPUDevice *gpu;
     SDL_Window *window;
@@ -1476,8 +1482,26 @@ long Sdl3RenderDevice::Present()
 
     PerfOverlay_PresentBegin(frameDraws + drawCount, frameVertices + vertexCount);
     frameDraws = frameVertices = 0;
+#ifdef SDW_IOS
+    if (Platform_IsBackground()) {
+        /* Never submit Metal GPU work while suspended on iOS */
+        drawCount = 0;
+        vertexCount = 0;
+        if (commands) {
+            SDL_CancelGPUCommandBuffer(commands);
+            commands = 0;
+        }
+        PerfOverlay_PresentEnd();
+        SDL_Delay(30);
+        return 0;
+    }
+#endif
     if (PerfOverlay_Enabled())
         DrawPerfOverlay();
+#ifdef SDW_IOS
+    if (TouchPad_ShouldDraw())
+        DrawTouchOverlay();
+#endif
     Flush();
     frameDraws = frameVertices = 0; /* the overlay's own draws are not counted */
     if (!(cmd = Commands())) {
@@ -1652,6 +1676,28 @@ void Sdl3RenderDevice::DrawPerfOverlay()
         DrawPrimitive(RD_PRIM_TRIANGLELIST, fvf, quads, (u32)n, 0);
     state = saved;
 }
+
+#ifdef SDW_IOS
+void Sdl3RenderDevice::DrawTouchOverlay()
+{
+    static TouchOverlayVertex verts[4096];
+    const u32 fvf = RD_FVF_XYZRHW | RD_FVF_DIFFUSE | RD_FVF_TEX1;
+    int count = TouchPad_BuildOverlayVertices((int)width, (int)height, verts, 4096);
+    if (count <= 0)
+        return;
+
+    Sdl3State saved = state;
+    state.blend = 1;
+    state.srcBlend = D3D_BLEND_SRCALPHA;
+    state.dstBlend = D3D_BLEND_INVSRCALPHA;
+    state.alphaTest = state.zEnable = state.zWrite = state.specular = state.fog = state.linear = 0;
+    state.cull = D3D_CULL_NONE;
+    state.textured = 0;
+    state.texture = 0;
+    DrawPrimitive(RD_PRIM_TRIANGLELIST, fvf, verts, (u32)count, 0);
+    state = saved;
+}
+#endif
 
 /* ---- textures ---- */
 s32 Sdl3RenderDevice::CreateTexture(u32 w, u32 h, u32 format, RdTexture **out, u32 *outWidth, u32 *outHeight)
@@ -1833,11 +1879,11 @@ static int s_sdl3VideoInit;
 
 static int Sdl3_InitVideo()
 {
-    if (!s_sdl3VideoInit) {
-        if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) /* started by Platform_Init already: this counts a reference */
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
             return 0;
-        s_sdl3VideoInit = 1;
     }
+    s_sdl3VideoInit = 1;
     return 1;
 }
 

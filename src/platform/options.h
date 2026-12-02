@@ -35,6 +35,12 @@ typedef struct GameOptions {
     int startLevel;
     char exeDir[512]; /* the game's data folder (--game-dir, saved as GameDir); "" : next to the executable */
     int checkUpdates; /* the launcher asks GitHub for a newer release (saved as CheckUpdates); not a flag */
+    /* iOS / mobile presentation and touch controls (harmless defaults on desktop) */
+    int aspect43;     /* 0 = widescreen Hor+ (fill screen), 1 = classic 4:3 pillarboxed */
+    int safeArea;     /* 1 = respect notch / Dynamic Island safe area, 0 = edge-to-edge */
+    int touchMode;    /* 0 = auto (hide when physical gamepad connected), 1 = always show, 2 = off */
+    int touchOpacity; /* 15..100, default 55 */
+    int touchScale;   /* 60..140, default 100 */
 } GameOptions;
 
 extern GameOptions g_options;

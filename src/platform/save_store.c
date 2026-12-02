@@ -41,6 +41,10 @@ static int Save_Append(char *out, const char *part)
     return 1;
 }
 
+#if defined(SDW_IOS)
+extern int iOS_GetSavesDir(char *out, size_t cap);
+#endif
+
 const char *Save_Dir(void)
 {
     const char *base, *part;
@@ -50,6 +54,10 @@ const char *Save_Dir(void)
         strncpy(s_dir, base, SAVE_PATH_MAX - 1);
         return s_dir;
     }
+#if defined(SDW_IOS)
+    if (iOS_GetSavesDir(s_dir, SAVE_PATH_MAX))
+        return s_dir;
+#endif
 #if defined(_WIN32)
     base = getenv("APPDATA");
     if (base && *base)

@@ -9,8 +9,9 @@ cmake_minimum_required(VERSION 3.20)
 
 project(SheepD3D C CXX)
 
-# macOS: the launcher's update check uses NSURLSession, from Objective-C++ (src/launcher/http_get_mac.mm)
+# macOS / iOS: Objective-C and Objective-C++ support
 if(APPLE)
+    enable_language(OBJC)
     enable_language(OBJCXX)
 endif()
 
@@ -23,7 +24,12 @@ set(CMAKE_CXX_EXTENSIONS ON)
 # Platform validation
 # ---------------------------------------------------------------------------
 
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+set(SDW_IOS OFF)
+if(APPLE AND CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    set(SDW_IOS ON)
+endif()
+
+if(NOT SDW_IOS AND NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "SheepD3D builds for 64-bit targets only.")
 endif()
 
@@ -35,6 +41,10 @@ if(WIN32)
     endif()
 
     message(STATUS "SheepD3D: Windows/MSVC")
+
+elseif(SDW_IOS)
+
+    message(STATUS "SheepD3D: iOS/Apple Clang")
 
 elseif(APPLE)
 
@@ -95,7 +105,9 @@ endif()
 
 set(GAME_DIR "${CMAKE_SOURCE_DIR}/Sheep, Dog 'n' Wolf (PAL Version)")
 
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+if(NOT SDW_IOS)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+endif()
 
 # The level objects' property layouts: src/include/scenaric_props.h, generated from the disc's Scenaric_Classes.h when
 # it is not in the tree (the build needs nothing else from the game: its data is read at run time)
@@ -259,6 +271,8 @@ endif()
 # only declared in others, so once the optimiser inlines every use no out-of-line copy is left to link against.
 if(MSVC)
     target_compile_options(SheepD3D PRIVATE $<$<NOT:$<CONFIG:Debug>>:/Ob0>)
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(SheepD3D PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fkeep-inline-functions>)
 else()
     target_compile_options(SheepD3D PRIVATE $<$<NOT:$<CONFIG:Debug>>:-fno-inline>)
 endif()
@@ -449,11 +463,37 @@ FetchContent_Declare(imgui
 
 FetchContent_MakeAvailable(imgui)
 
-if(WIN32)
-    set(SDW_LAUNCHER_KIND WIN32)
+# ---------------------------------------------------------------------------
+# Game data importer (MDF/BIN/CUE/ISO + Wise setup.exe + ZIP -> PC GameData)
+# ---------------------------------------------------------------------------
+
+add_library(sdw_importer STATIC
+        src/importer/disc_image.cpp
+        src/importer/iso9660.cpp
+        src/importer/wise_extract.cpp
+        src/importer/zip_source.cpp
+        src/importer/importer.cpp
+        )
+
+target_include_directories(sdw_importer PUBLIC
+        src/importer
+        )
+
+if(SDW_IOS)
+    target_link_libraries(sdw_importer PUBLIC z)
+else()
+    find_package(ZLIB REQUIRED)
+    target_link_libraries(sdw_importer PUBLIC ZLIB::ZLIB)
 endif()
 
-add_executable(SheepLauncher ${SDW_LAUNCHER_KIND}
+if(SDW_IOS)
+    include(ios/ios.cmake)
+else()
+    if(WIN32)
+        set(SDW_LAUNCHER_KIND WIN32)
+    endif()
+
+    add_executable(SheepLauncher ${SDW_LAUNCHER_KIND}
         src/launcher/launcher.cpp
         src/launcher/update_check.cpp
         src/launcher/screen_setup.cpp
@@ -541,7 +581,7 @@ add_dependencies(SheepLauncher SheepD3D)
 # icon instead of the executable's file name. The game is copied into the bundle next to the launcher
 # (Contents/MacOS/SheepD3D); the game's data goes next to the .app (Platform_GetBasePath treats the bundle's folder
 # as the base). The icon is res/icon.png (a square PNG, 1024 x 1024 at best) when it is there.
-if(APPLE)
+if(APPLE AND NOT SDW_IOS)
     set(SDW_ICON_FILE "")
     if(EXISTS "${SDW_ICON_PNG}")
         set(SDW_ICONSET "${CMAKE_BINARY_DIR}/Rewooled.iconset")
@@ -600,24 +640,39 @@ if(APPLE)
     )
 endif()
 
+endif() # NOT SDW_IOS
+
 # ---------------------------------------------------------------------------
-# psxdav_convert: the game's PlayStation .DAV conversion (src/engine/psx_dav.cpp) as a command, for tools/retexture.py
+# Desktop utilities & unit tests (not built for iOS)
 # ---------------------------------------------------------------------------
 
-add_executable(psxdav_convert
-        tools/psxdav_convert.cpp
-        src/engine/psx_dav.cpp
-        )
+if(NOT SDW_IOS)
+    add_executable(sdw_import
+            tools/sdw_import_cli.cpp
+            )
+    target_link_libraries(sdw_import PRIVATE sdw_importer)
 
-target_include_directories(psxdav_convert PRIVATE
-        src/include
-        )
+    add_executable(test_importer
+            tests/test_importer.cpp
+            )
+    target_link_libraries(test_importer PRIVATE sdw_importer)
+
+    # psxdav_convert: the game's PlayStation .DAV conversion (src/engine/psx_dav.cpp) as a command, for tools/retexture.py
+    add_executable(psxdav_convert
+            tools/psxdav_convert.cpp
+            src/engine/psx_dav.cpp
+            )
+
+    target_include_directories(psxdav_convert PRIVATE
+            src/include
+            )
+endif()
 
 # ---------------------------------------------------------------------------
 # macOS
 # ---------------------------------------------------------------------------
 
-if(APPLE)
+if(APPLE AND NOT SDW_IOS)
 
     set_target_properties(SheepD3D PROPERTIES
             OSX_ARCHITECTURES arm64

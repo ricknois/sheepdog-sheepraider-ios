@@ -8,6 +8,11 @@
 #include "../render/perf_overlay.h"
 #include "../render/render_device.h"
 
+#ifdef SDW_IOS
+#include "ios/ios_platform.h"
+#include "ios/touch_pad.h"
+#endif
+
 #ifdef _WIN32
 #include <direct.h>
 #define Platform_ChangeDir _chdir
@@ -21,6 +26,7 @@ int Game_Main(int argc, char **argv); /* src/app/app_main.cpp */
 static SDL_Window *s_window;
 static unsigned s_flags;
 static int s_wheel; /* the mouse wheel since the last Platform_ReadMouse */
+static int s_inBackground; /* 1 while iOS app is suspended/backgrounded */
 
 /* Rewooled: the mouse cursor hides after it has not moved for 3 seconds (as over a playing video), and shows again as
  * soon as the mouse moves or a button is pressed. */
@@ -98,6 +104,11 @@ int Platform_Init(const char *className, int iconResource)
     (void)iconResource;
     (void)icon;
 #endif
+#ifdef SDW_IOS
+    iOS_InitPlatform();
+    TouchPad_Reset();
+    s_inBackground = 0;
+#endif
     return SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD);
 }
 
@@ -116,6 +127,11 @@ void *Platform_CreateWindow(const char *title, int width, int height, unsigned f
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, (flags & PLATFORM_WINDOW_VULKAN) != 0);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_METAL_BOOLEAN, (flags & PLATFORM_WINDOW_METAL) != 0);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, (flags & PLATFORM_WINDOW_FULLSCREEN) != 0);
+#ifdef SDW_IOS
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, false);
+#endif
     s_window = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     if (!s_window) {
@@ -167,6 +183,9 @@ unsigned Platform_PollEvents()
             case SDL_EVENT_GAMEPAD_ADDED:
                 if (!s_gamepad && (s_gamepad = SDL_OpenGamepad(e.gdevice.which)) != 0)
                     SDL_Log("SheepD3D: controller connected: %s", SDL_GetGamepadName(s_gamepad));
+#ifdef SDW_IOS
+                TouchPad_SetPhysicalConnected(s_gamepad != 0);
+#endif
                 break;
             case SDL_EVENT_GAMEPAD_REMOVED:
                 if (s_gamepad && SDL_GetGamepadID(s_gamepad) == e.gdevice.which) {
@@ -174,8 +193,33 @@ unsigned Platform_PollEvents()
                     Platform_CloseJoystick();
                     if (Platform_JoystickCount() > 0)
                         Platform_OpenJoystick(0);
+#ifdef SDW_IOS
+                    TouchPad_SetPhysicalConnected(s_gamepad != 0);
+                    if (!s_gamepad)
+                        TouchPad_TriggerPausePulse();
+#endif
                 }
                 break;
+#ifdef SDW_IOS
+            case SDL_EVENT_WILL_ENTER_BACKGROUND:
+                s_inBackground = 1;
+                TouchPad_Reset();
+                TouchPad_TriggerPausePulse();
+                break;
+            case SDL_EVENT_DID_ENTER_BACKGROUND:
+                s_inBackground = 1;
+                break;
+            case SDL_EVENT_WILL_ENTER_FOREGROUND:
+            case SDL_EVENT_DID_ENTER_FOREGROUND:
+                s_inBackground = 0;
+                iOS_ReactivateAudioSession();
+                break;
+            case SDL_EVENT_FINGER_DOWN:
+            case SDL_EVENT_FINGER_MOTION:
+            case SDL_EVENT_FINGER_UP:
+                TouchPad_HandleEvent(&e);
+                break;
+#endif
             case SDL_EVENT_MOUSE_WHEEL:
                 s_wheel += (int)(e.wheel.y * 120.0f); /* DirectInput's units: 120 per notch */
                 CursorActivity();
@@ -210,7 +254,16 @@ unsigned Platform_PollEvents()
 
 int Platform_IsActive()
 {
+#ifdef SDW_IOS
+    return s_window && !s_inBackground;
+#else
     return s_window && (SDL_GetWindowFlags(s_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+#endif
+}
+
+int Platform_IsBackground()
+{
+    return s_inBackground;
 }
 
 void Platform_RequestQuit()
@@ -350,7 +403,11 @@ unsigned Platform_LanguageId()
 
 int main(int argc, char **argv)
 {
+#ifdef SDW_IOS
+    return iOS_RunApp(argc, argv);
+#else
     return Game_Main(argc, argv);
+#endif
 }
 
 /* ---- the keyboard, in DirectInput scan codes ---- */
@@ -486,11 +543,23 @@ int Platform_JoystickCount()
     int count = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&count);
     SDL_free(ids);
+#ifdef SDW_IOS
+    /* Always expose at least one joystick slot so the game uses PlayStation pad mode with touch fallback */
+    return count > 0 ? count : 1;
+#else
     return count;
+#endif
 }
 
 int Platform_WaitForJoystick(int index, int timeoutMs)
 {
+#ifdef SDW_IOS
+    (void)index;
+    (void)timeoutMs;
+    SDL_PumpEvents();
+    SDL_UpdateGamepads();
+    return 1;
+#else
     Uint64 end = SDL_GetTicks() + (Uint64)timeoutMs;
     int count;
     while ((count = Platform_JoystickCount()) <= index && SDL_GetTicks() < end) {
@@ -504,6 +573,7 @@ int Platform_WaitForJoystick(int index, int timeoutMs)
         SDL_Log("SheepD3D: controller %d not found (%d controller%s after %d ms): using the keyboard", index, count,
                 count == 1 ? "" : "s", timeoutMs);
     return count > index;
+#endif
 }
 
 const char *Platform_JoystickName(int index)
@@ -514,6 +584,10 @@ const char *Platform_JoystickName(int index)
     if (ids && index >= 0 && index < count)
         name = SDL_GetGamepadNameForID(ids[index]);
     SDL_free(ids);
+#ifdef SDW_IOS
+    if (!name && index == 0)
+        return "Touch Gamepad";
+#endif
     return name ? name : "";
 }
 
@@ -525,9 +599,16 @@ int Platform_OpenJoystick(int index)
     if (ids && index >= 0 && index < count)
         s_gamepad = SDL_OpenGamepad(ids[index]);
     SDL_free(ids);
+#ifdef SDW_IOS
+    TouchPad_SetPhysicalConnected(s_gamepad != 0);
+    if (!s_gamepad)
+        SDL_Log("SheepD3D: no physical controller attached; using virtual touch gamepad");
+    return 1;
+#else
     if (!s_gamepad)
         SDL_Log("SheepD3D: controller %d could not be opened: %s", index, SDL_GetError());
     return s_gamepad != 0;
+#endif
 }
 
 void Platform_CloseJoystick()
@@ -535,39 +616,48 @@ void Platform_CloseJoystick()
     if (s_gamepad)
         SDL_CloseGamepad(s_gamepad);
     s_gamepad = 0;
+#ifdef SDW_IOS
+    TouchPad_SetPhysicalConnected(0);
+#endif
 }
 
 unsigned Platform_ReadJoystickDpad()
 {
-    if (!s_gamepad || !SDL_GamepadConnected(s_gamepad) || !Platform_IsActive())
-        return 0;
     unsigned directions = 0;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP))
-        directions |= PLATFORM_DPAD_UP;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
-        directions |= PLATFORM_DPAD_RIGHT;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN))
-        directions |= PLATFORM_DPAD_DOWN;
-    if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT))
-        directions |= PLATFORM_DPAD_LEFT;
+    if (s_gamepad && SDL_GamepadConnected(s_gamepad) && Platform_IsActive()) {
+        if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP))
+            directions |= PLATFORM_DPAD_UP;
+        if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+            directions |= PLATFORM_DPAD_RIGHT;
+        if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN))
+            directions |= PLATFORM_DPAD_DOWN;
+        if (SDL_GetGamepadButton(s_gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT))
+            directions |= PLATFORM_DPAD_LEFT;
+    }
+#ifdef SDW_IOS
+    directions = TouchPad_MergeDpad(directions);
+#endif
     return directions;
 }
 
 int Platform_ReadJoystick(int axes[5], unsigned char *buttons, int buttonCount)
 {
     int i, focused = Platform_IsActive(); /* as DirectInput's foreground mode: nothing without the focus */
-    if (!s_gamepad || !SDL_GamepadConnected(s_gamepad))
+    int hasPhysical = s_gamepad && SDL_GamepadConnected(s_gamepad);
+#ifndef SDW_IOS
+    if (!hasPhysical)
         return 0;
+#endif
     /* the left stick, -32768..32767 to about +-65535 (DirectInput's range as the game set it); no third axis */
-    axes[0] = focused ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_LEFTX) * 2 : 0;
-    axes[1] = focused ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_LEFTY) * 2 : 0;
+    axes[0] = (focused && hasPhysical) ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_LEFTX) * 2 : 0;
+    axes[1] = (focused && hasPhysical) ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_LEFTY) * 2 : 0;
     axes[2] = 0;
     /* the right stick, same range */
-    axes[3] = focused ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_RIGHTX) * 2 : 0;
-    axes[4] = focused ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_RIGHTY) * 2 : 0;
+    axes[3] = (focused && hasPhysical) ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_RIGHTX) * 2 : 0;
+    axes[4] = (focused && hasPhysical) ? SDL_GetGamepadAxis(s_gamepad, SDL_GAMEPAD_AXIS_RIGHTY) * 2 : 0;
     for (i = 0; i < buttonCount; i++) {
         int down = 0;
-        if (focused && i < 12) {
+        if (focused && hasPhysical && i < 12) {
             if (s_padMapping[i].button != SDL_GAMEPAD_BUTTON_INVALID)
                 down = SDL_GetGamepadButton(s_gamepad, s_padMapping[i].button);
             else
@@ -575,5 +665,9 @@ int Platform_ReadJoystick(int axes[5], unsigned char *buttons, int buttonCount)
         }
         buttons[i] = (unsigned char)(down != 0);
     }
+#ifdef SDW_IOS
+    if (focused)
+        TouchPad_MergeJoystick(axes, buttons, buttonCount);
+#endif
     return 1;
 }

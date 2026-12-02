@@ -24,6 +24,19 @@ void Options_SetDefaults(GameOptions *o)
     o->startLevel = -1;
     o->exeDir[0] = 0;
     o->checkUpdates = 1;
+    o->aspect43 = 0;
+    o->safeArea = 1;
+    o->touchMode = 0;
+    o->touchOpacity = 55;
+    o->touchScale = 100;
+#ifdef SDW_IOS
+    strcpy(o->renderer, "metal");
+    o->fullscreen = 1;
+    o->controller = 0;
+    o->fpsLimit = 60;
+    o->vsync = 1;
+    o->checkUpdates = 0;
+#endif
 }
 
 static int Options_ReadString(SaveKey *key, const char *name, char *out, unsigned outSize)
@@ -59,6 +72,11 @@ void Options_LoadSaved(GameOptions *o)
     Options_ReadInt(key, "StartLevel", &o->startLevel);
     Options_ReadString(key, "GameDir", o->exeDir, sizeof(o->exeDir));
     Options_ReadInt(key, "CheckUpdates", &o->checkUpdates);
+    Options_ReadInt(key, "Aspect43", &o->aspect43);
+    Options_ReadInt(key, "SafeArea", &o->safeArea);
+    Options_ReadInt(key, "TouchMode", &o->touchMode);
+    Options_ReadInt(key, "TouchOpacity", &o->touchOpacity);
+    Options_ReadInt(key, "TouchScale", &o->touchScale);
     Save_CloseKey(key);
 }
 
@@ -91,6 +109,11 @@ void Options_Save(const GameOptions *o)
     Options_WriteInt(key, "StartLevel", o->startLevel);
     Options_WriteString(key, "GameDir", o->exeDir);
     Options_WriteInt(key, "CheckUpdates", o->checkUpdates);
+    Options_WriteInt(key, "Aspect43", o->aspect43);
+    Options_WriteInt(key, "SafeArea", o->safeArea);
+    Options_WriteInt(key, "TouchMode", o->touchMode);
+    Options_WriteInt(key, "TouchOpacity", o->touchOpacity);
+    Options_WriteInt(key, "TouchScale", o->touchScale);
     Save_CloseKey(key);
 }
 

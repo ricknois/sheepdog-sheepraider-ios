@@ -36,6 +36,7 @@ unsigned Platform_PollEvents();
  * report is kept for the next Platform_PollEvents, so a quit is not lost. */
 void Platform_PumpEvents();
 int Platform_IsActive(); /* the window has the keyboard focus */
+int Platform_IsBackground(); /* 1 while the app is backgrounded on mobile (skip GPU submissions) */
 void Platform_RequestQuit(); /* the original's PostQuitMessage: the next Platform_PollEvents reports QUIT */
 void Platform_Shutdown();
 /* Platform services used by startup without exposing SDL headers to legacy CRT users. */
