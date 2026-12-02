@@ -136,6 +136,15 @@ static UIWindow *FindActiveKeyWindow(void) {
                 return ws.windows[0];
         }
     }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    for (UIWindow *w in [UIApplication sharedApplication].windows) {
+        if (w.isKeyWindow)
+            return w;
+    }
+    if ([UIApplication sharedApplication].windows.count > 0)
+        return [UIApplication sharedApplication].windows[0];
+#pragma clang diagnostic pop
     return nil;
 }
 

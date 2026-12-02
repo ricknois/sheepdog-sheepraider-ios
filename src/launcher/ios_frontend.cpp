@@ -323,6 +323,7 @@ void ApplyModernStyle(float uiScale) {
 
 /* Returns true when the user pressed Play; false if the app should exit. */
 bool RunFrontendLoop(FrontendState &st) {
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         SDL_Log("iOS Frontend: SDL_Init failed: %s", SDL_GetError());
         return false;
@@ -361,15 +362,18 @@ bool RunFrontendLoop(FrontendState &st) {
 
     float density = SDL_GetWindowDisplayScale(window);
     if (density < 1.0f) density = 1.0f;
-    float uiScale = (scrH >= 1400) ? 1.15f : 1.0f;
+    int winW = 0, winH = 0;
+    SDL_GetWindowSize(window, &winW, &winH);
+    float uiScale = (winH >= 700) ? 1.15f : 1.0f; /* iPad vs iPhone in logical points */
 
-    /* Load embedded Roboto-Medium with Latin-1/Portuguese glyphs */
+    /* Rasterize embedded Roboto-Medium at physical pixel density so Retina text stays crisp */
     ImFontConfig fontCfg;
     fontCfg.FontDataOwnedByAtlas = false;
     static const ImWchar kLatinRanges[] = {0x0020, 0x00FF, 0};
     io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char *>(g_sdwLauncherFont),
                                    static_cast<int>(sizeof(g_sdwLauncherFont)),
-                                   18.0f * uiScale, &fontCfg, kLatinRanges);
+                                   17.0f * uiScale * density, &fontCfg, kLatinRanges);
+    io.FontGlobalScale = 1.0f / density;
     ApplyModernStyle(uiScale);
 
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
@@ -382,6 +386,12 @@ bool RunFrontendLoop(FrontendState &st) {
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
+            /* Ensure fast taps on iOS always update ImGui cursor position before button down/up */
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+                io.AddMouseSourceEvent(e.button.which == SDL_TOUCH_MOUSEID ? ImGuiMouseSource_TouchScreen
+                                                                           : ImGuiMouseSource_Mouse);
+                io.AddMousePosEvent(e.button.x, e.button.y);
+            }
             ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT) {
                 running = false;
@@ -697,6 +707,7 @@ bool RunFrontendLoop(FrontendState &st) {
         ImGui::End();
 
         ImGui::Render();
+        SDL_SetRenderScale(renderer, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
         SDL_SetRenderDrawColor(renderer, 18, 20, 26, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);

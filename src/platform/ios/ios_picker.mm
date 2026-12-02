@@ -52,17 +52,36 @@ static UIViewController *FindTopViewController(void) {
         if ([scene isKindOfClass:[UIWindowScene class]]) {
             UIWindowScene *ws = (UIWindowScene *)scene;
             for (UIWindow *w in ws.windows) {
-                if (w.isKeyWindow) {
+                if (w.isKeyWindow && w.rootViewController) {
                     keyWin = w;
                     break;
                 }
             }
-            if (!keyWin && ws.windows.count > 0)
-                keyWin = ws.windows[0];
+            if (!keyWin) {
+                for (UIWindow *w in ws.windows) {
+                    if (w.rootViewController) {
+                        keyWin = w;
+                        break;
+                    }
+                }
+            }
         }
         if (keyWin)
             break;
     }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if (!keyWin) {
+        for (UIWindow *w in [UIApplication sharedApplication].windows) {
+            if (w.isKeyWindow && w.rootViewController) {
+                keyWin = w;
+                break;
+            }
+        }
+        if (!keyWin && [UIApplication sharedApplication].windows.count > 0)
+            keyWin = [UIApplication sharedApplication].windows[0];
+    }
+#pragma clang diagnostic pop
     UIViewController *vc = keyWin.rootViewController;
     while (vc.presentedViewController)
         vc = vc.presentedViewController;
@@ -100,6 +119,12 @@ extern "C" void iOS_PickGameSource(int pickFolder, iOS_PickerCallback cb, void *
             UIDocumentPickerViewController *picker =
                 [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:NO];
             picker.allowsMultipleSelection = NO;
+            picker.modalPresentationStyle = UIModalPresentationFormSheet;
+            if (picker.popoverPresentationController) {
+                picker.popoverPresentationController.sourceView = presenter.view;
+                picker.popoverPresentationController.sourceRect =
+                    CGRectMake(CGRectGetMidX(presenter.view.bounds), CGRectGetMidY(presenter.view.bounds), 1, 1);
+            }
 
             s_activeDelegate = [[SdwDocumentPickerDelegate alloc] init];
             s_activeDelegate.callback = cb;
